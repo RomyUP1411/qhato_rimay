@@ -16,6 +16,8 @@ Instalación adicional necesaria (agregar a requirements.txt):
     sentencepiece
 """
 
+import uuid
+
 import scipy.io.wavfile
 import torch
 from transformers import VitsModel, AutoTokenizer
@@ -24,8 +26,6 @@ from transformers import VitsModel, AutoTokenizer
 # "quz" = quechua cusqueño/collao (Cusco, Puno)
 # "quy" = quechua ayacuchano/chanka (Ayacucho, Huancavelica, Apurímac)
 MODELO_QUECHUA = "facebook/mms-tts-quz"
-
-AUDIO_TEMP_QUECHUA = "respuesta_quechua.wav"
 
 # Se cargan una sola vez y quedan en memoria (evita recargar el modelo en cada llamada)
 _modelo = None
@@ -42,17 +42,23 @@ def _cargar_modelo():
     return _modelo, _tokenizer
 
 
-def generar_audio_quechua(texto: str, ruta_salida: str = AUDIO_TEMP_QUECHUA) -> str:
+def generar_audio_quechua(texto: str, ruta_salida: str | None = None) -> str:
     """Genera un archivo .wav con el texto hablado en quechua.
 
     Args:
         texto: el texto en quechua a sintetizar (por ejemplo, ya traducido/generado
                por el LLM con instrucción de responder en quechua).
-        ruta_salida: dónde guardar el archivo de audio resultante.
+        ruta_salida: dónde guardar el audio. Si no se especifica, se genera un
+            nombre único por llamada (evita choques con Windows, que a veces no
+            libera el archivo de audio anterior de inmediato después de
+            reproducirlo).
 
     Returns:
         La ruta del archivo de audio generado.
     """
+    if ruta_salida is None:
+        ruta_salida = f"respuesta_quechua_{uuid.uuid4().hex}.wav"
+
     modelo, tokenizer = _cargar_modelo()
 
     entradas = tokenizer(texto, return_tensors="pt")

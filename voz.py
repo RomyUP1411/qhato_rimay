@@ -7,6 +7,7 @@ voz sintetizada por Microsoft Edge TTS.
 
 import asyncio
 import os
+import time
 
 import edge_tts
 import speech_recognition as sr
@@ -106,8 +107,7 @@ async def hablar(texto: str, idioma: str = IDIOMA):
         try:
             playsound(ruta)
         finally:
-            if os.path.exists(ruta):
-                os.remove(ruta)
+            _borrar_con_reintento(ruta)
         return
 
     try:
@@ -115,8 +115,24 @@ async def hablar(texto: str, idioma: str = IDIOMA):
         await comunicador.save(AUDIO_TEMP)
         playsound(AUDIO_TEMP)
     finally:
-        if os.path.exists(AUDIO_TEMP):
-            os.remove(AUDIO_TEMP)
+        _borrar_con_reintento(AUDIO_TEMP)
+
+
+def _borrar_con_reintento(ruta: str, intentos: int = 3, espera_segundos: float = 0.3):
+    """Intenta borrar un archivo de audio temporal, tolerando que Windows
+    todavía lo tenga bloqueado justo después de reproducirlo.
+
+    Si después de varios intentos no se puede borrar, simplemente se deja el
+    archivo en disco (no es crítico) en vez de interrumpir la conversación.
+    """
+    for _ in range(intentos):
+        try:
+            if os.path.exists(ruta):
+                os.remove(ruta)
+            return
+        except (PermissionError, OSError):
+            time.sleep(espera_segundos)
+    print(f"(No se pudo borrar {ruta} todavía, se limpiará más tarde)")
 
 
 async def iniciar_chat_voz(idioma: str = IDIOMA):
