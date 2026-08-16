@@ -15,3 +15,9 @@ tqdm==4.70.0
 google-genai==2.18.1
 google-auth==2.56.3
 googleapis-common-protos==1.75.1
+
+# --- Voz en quechua (facebook/mms-tts-quz, gratuito, corre localmente) ---
+transformers>=4.33
+torch
+scipy
+sentencepiece

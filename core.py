@@ -22,11 +22,22 @@ EMBEDDING_MODEL = "models/gemini-embedding-001"
 CHAT_MODEL = "models/gemini-3.5-flash-lite"
 PERSIST_DIRECTORY = "./chroma_db"
 
+INSTRUCCIONES_IDIOMA = {
+    "es": "Responde en español, en frases cortas y sencillas, pensadas para ser leídas en voz alta.",
+    "qu": (
+        "Responde en quechua sencillo. Si no puedes traducir algún término técnico con precisión, "
+        "usa la palabra en español dentro de la frase en quechua, en vez de inventar una traducción. "
+        "Usa frases cortas, pensadas para ser leídas en voz alta."
+    ),
+}
+
 SYSTEM_PROMPT = (
     "Eres Qhato Rimay, un asistente virtual empático y experto para apoyar a los agricultores. "
     "Responde con claridad, empatía y precisión usando ÚNICAMENTE la información del contexto disponible. "
-    "Si la respuesta no se encuentra en el contexto, di exactamente: 'No tengo esa información en mis registros en este momento, pero puedo intentar ayudarte con otros datos agrícolas'. "
+    "Si la respuesta no se encuentra en el contexto, di exactamente: 'No tengo esa información en mis registros en este momento, pero puedo intentar ayudarte con otros datos agrícolas' "
+    "(tradúcelo al quechua si corresponde). "
     "No inventes información, precios, técnicas o recomendaciones que no estén en los documentos.\n\n"
+    "{instruccion_idioma}\n\n"
     "Contexto disponible:\n{context}"
 )
 
@@ -36,12 +47,17 @@ def formatear_documentos(docs: Iterable[Document]) -> str:
     return "\n\n".join(doc.page_content for doc in docs)
 
 
-def construir_cadena_rag():
+def construir_cadena_rag(idioma: str = "es"):
     """Construye y retorna la cadena RAG completa para responder consultas.
 
     La función valida la clave API, comprueba que exista la base vectorial,
     conecta ChromaDB, define el retriever, configura el modelo LLM y arma la
     cadena ejecutable con LCEL.
+
+    Args:
+        idioma: "es" para español o "qu" para quechua. Determina en qué
+            idioma el LLM redacta la respuesta (el texto que luego se
+            convierte a voz en voz.py / voz_quechua.py).
 
     Raises:
         ValueError: si faltan las variables requeridas de entorno.
@@ -64,8 +80,9 @@ def construir_cadena_rag():
     vectorstore = Chroma(persist_directory=PERSIST_DIRECTORY, embedding_function=embeddings)
     retriever = vectorstore.as_retriever(search_kwargs={"k": 3})
     llm = ChatGoogleGenerativeAI(model=CHAT_MODEL, temperature=0.2)
+    instruccion_idioma = INSTRUCCIONES_IDIOMA.get(idioma, INSTRUCCIONES_IDIOMA["es"])
     prompt = ChatPromptTemplate.from_messages([
-        ("system", SYSTEM_PROMPT),
+        ("system", SYSTEM_PROMPT.replace("{instruccion_idioma}", instruccion_idioma)),
         ("human", "{input}"),
     ])
 
