@@ -1,56 +1,77 @@
-import os
-from dotenv import load_dotenv
-from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
-from langchain_chroma import Chroma
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.output_parsers import StrOutputParser
-from langchain_core.runnables import RunnablePassthrough
+"""Módulo central para construir la cadena RAG de Qhato Rimay.
 
-# Cargar variables de entorno una sola vez
+Este archivo conecta la base de conocimiento con el modelo de lenguaje,
+configura el prompt del sistema y devuelve una cadena ejecutable que responde
+preguntas a partir de documentos indexados en ChromaDB.
+"""
+
+import os
+from typing import Iterable
+
+from dotenv import load_dotenv
+from langchain_chroma import Chroma
+from langchain_core.documents import Document
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnablePassthrough
+from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
+
 load_dotenv()
 
-# Constantes para modelos y configuración
 EMBEDDING_MODEL = "models/gemini-embedding-001"
-CHAT_MODEL = "gemini-3.5-flash-lite"
+CHAT_MODEL = "models/gemini-3.5-flash-lite"
 PERSIST_DIRECTORY = "./chroma_db"
+
 SYSTEM_PROMPT = (
-    "Eres Qhato Rimay, un asistente virtual empático y experto creado para ayudar a los agricultores. "
-    "Responde a sus preguntas de forma clara, directa, sencilla y amable utilizando ÚNICAMENTE la información del siguiente contexto. "
-    "Si no sabes la respuesta o no está en el contexto, di: 'No tengo esa información en mis registros en este momento, "
-    "pero puedo intentar ayudarte con otros datos agrícolas'. No inventes datos, ni precios, ni técnicas que no estén en el texto.\n\n"
-    "Contexto encontrado en los documentos:\n{context}"
+    "Eres Qhato Rimay, un asistente virtual empático y experto para apoyar a los agricultores. "
+    "Responde con claridad, empatía y precisión usando ÚNICAMENTE la información del contexto disponible. "
+    "Si la respuesta no se encuentra en el contexto, di exactamente: 'No tengo esa información en mis registros en este momento, pero puedo intentar ayudarte con otros datos agrícolas'. "
+    "No inventes información, precios, técnicas o recomendaciones que no estén en los documentos.\n\n"
+    "Contexto disponible:\n{context}"
 )
 
-def formatear_documentos(docs):
-    """Formatea la lista de documentos en un solo string."""
+
+def formatear_documentos(docs: Iterable[Document]) -> str:
+    """Convierte una lista de documentos recuperados en un solo texto legible."""
     return "\n\n".join(doc.page_content for doc in docs)
 
+
 def construir_cadena_rag():
+    """Construye y retorna la cadena RAG completa para responder consultas.
+
+    La función valida la clave API, comprueba que exista la base vectorial,
+    conecta ChromaDB, define el retriever, configura el modelo LLM y arma la
+    cadena ejecutable con LCEL.
+
+    Raises:
+        ValueError: si faltan las variables requeridas de entorno.
+        FileNotFoundError: si la base vectorial no existe.
     """
-    Construye y retorna una cadena RAG (Retrieval-Augmented Generation) completa.
-    """
-    # 1. Conectar a la base de datos vectorial
+    api_key = os.environ.get("GOOGLE_API_KEY")
+    if not api_key:
+        raise ValueError(
+            "Falta la variable GOOGLE_API_KEY en el archivo .env. "
+            "Copia .env.example a .env y agrega tu clave de Google AI."
+        )
+
+    if not os.path.exists(PERSIST_DIRECTORY):
+        raise FileNotFoundError(
+            f"No se encontró la base vectorial en '{PERSIST_DIRECTORY}'. "
+            "Ejecuta primero 'python ingestar.py' para crearla."
+        )
+
     embeddings = GoogleGenerativeAIEmbeddings(model=EMBEDDING_MODEL)
     vectorstore = Chroma(persist_directory=PERSIST_DIRECTORY, embedding_function=embeddings)
-
-    # 2. Configurar el retriever
     retriever = vectorstore.as_retriever(search_kwargs={"k": 3})
-
-    # 3. Configurar el LLM
-    llm = ChatGoogleGenerativeAI(model=CHAT_MODEL)
-
-    # 4. Configurar el prompt
+    llm = ChatGoogleGenerativeAI(model=CHAT_MODEL, temperature=0.2)
     prompt = ChatPromptTemplate.from_messages([
         ("system", SYSTEM_PROMPT),
         ("human", "{input}"),
     ])
 
-    # 5. Unir todo en la cadena RAG
-    rag_chain = (
+    return (
         {"context": retriever | formatear_documentos, "input": RunnablePassthrough()}
         | prompt
         | llm
         | StrOutputParser()
     )
-
-    return rag_chain
